@@ -49,9 +49,10 @@ def http_request(url: str, method: str = "GET", headers: str = "", body: str = "
 @tool
 def web_search(query: str) -> str:
     """
-    Search the web using Brave Search API.
+    Search the web using Tavily or Brave Search API.
 
-    Requires BRAVE_API_KEY environment variable to be set.
+    If TAVILY_API_KEY is set, Tavily is used (preferred). Otherwise, falls back to
+    Brave Search API via BRAVE_API_KEY.
 
     Args:
         query: The search query
@@ -59,10 +60,49 @@ def web_search(query: str) -> str:
     Returns:
         Search results as formatted text
     """
-    api_key = os.environ.get("BRAVE_API_KEY", "")
-    if not api_key:
-        return "Error: BRAVE_API_KEY environment variable not set. Get one at https://brave.com/search/api/"
+    tavily_api_key = os.environ.get("TAVILY_API_KEY", "")
+    if tavily_api_key:
+        return _search_tavily(query)
 
+    brave_api_key = os.environ.get("BRAVE_API_KEY", "")
+    if not brave_api_key:
+        return (
+            "Error: No search API key configured. "
+            "Set TAVILY_API_KEY (preferred) or BRAVE_API_KEY."
+        )
+
+    return _search_brave(query, brave_api_key)
+
+
+def _search_tavily(query: str) -> str:
+    """Search the web using Tavily."""
+    try:
+        from tavily import TavilyClient
+    except ImportError:
+        return (
+            "Error: tavily-python package not installed. "
+            "Install with: pip install zeroclaw-tools[search]"
+        )
+
+    try:
+        client = TavilyClient()
+        response = client.search(query=query, max_results=5)
+        results = []
+        for item in response.get("results", []):
+            title = item.get("title", "No title")
+            url_link = item.get("url", "")
+            content = item.get("content", "")[:200]
+            results.append(f"- {title}\n  {url_link}\n  {content}")
+
+        if not results:
+            return "No results found"
+        return "\n\n".join(results)
+    except Exception as e:
+        return f"Error: {e}"
+
+
+def _search_brave(query: str, api_key: str) -> str:
+    """Search the web using Brave Search API."""
     try:
         encoded_query = urllib.parse.quote(query)
         url = f"https://api.search.brave.com/res/v1/web/search?q={encoded_query}"
